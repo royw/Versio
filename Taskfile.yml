@@ -1,0 +1,248 @@
+# SPDX-FileCopyrightText: 2024 Roy Wright
+# SPDX-FileCopyrightText: 2026 Roy Wright
+#
+# SPDX-License-Identifier: MIT
+
+version: "3"
+
+includes:
+  docs:
+    taskfile: ./taskfiles/Taskfile-docs.yml
+    dir: .
+  env:
+    taskfile: ./taskfiles/Taskfile-env.yml
+    dir: .
+  floorplan:
+    taskfile: ./taskfiles/Taskfile-floorplan.yml
+    dir: .
+  format:
+    taskfile: ./taskfiles/Taskfile-format.yml
+    dir: .
+  git:
+    taskfile: ./taskfiles/Taskfile-git.yml
+    dir: .
+  lint:
+    taskfile: ./taskfiles/Taskfile-lint.yml
+    dir: .
+  metrics:
+    taskfile: ./taskfiles/Taskfile-metrics.yml
+    dir: .
+  release:
+    taskfile: ./taskfiles/Taskfile-release.yml
+    dir: .
+  test:
+    taskfile: ./taskfiles/Taskfile-test.yml
+    dir: .
+  version:
+    taskfile: ./taskfiles/Taskfile-version.yml
+    dir: .
+
+vars:
+  APP_NAME:
+    sh: python taskfiles/helpers/task-helper.py app-name pyproject.toml
+
+  MODULE: versio
+
+  SRC: src/
+
+  TESTS: tests/
+
+  POSSIBLE_TEST_CORES: tests/
+
+  TESTS_CORE:
+    sh:
+      python taskfiles/helpers/task-helper.py tests-core
+      "{{.POSSIBLE_TEST_CORES}}"
+
+  TEST_TIMEOUT: 30
+
+  PARALLEL_JOBS: 1
+
+  SCRIPTS: scripts/
+
+  PYTHON_VERSIONS:
+    sh: python taskfiles/helpers/task-helper.py python-versions .python-versions
+
+  EMOJI_REPLACEMENTS_MAP:
+    "✅:PASS ❌:FAIL ⚠️:WARNING 🔍:SEARCH 📦:PACKAGE 🐧:LINUX 🚀:DEPLOY
+    🎯:TARGET 🏆:SUCCESS 🎉:COMPLETE 📊:REPORT 🧪:TEST 🔴:HIGH 🟡:MEDIUM 🟢:LOW
+    📚:DOCS 🌍:SERVER 🏗️:BUILD 📈:BUMP 📝:COMMIT 🐍:PYTHON 📋:LIST ✓:DONE
+    📁:FOLDER 🌐:NETWORK 🎭:MOCK ⚡:EXECUTE 📤:STDOUT 📥:STDERR 💥:EXCEPTION
+    🔧:VERSION 📄:FILE 🌳:TREE 🏁:COMPLETE 🔒:LOCK 🔓:UNLOCK 🐛:BUG 🛠️:TOOLS
+    🚨:0"
+
+tasks:
+  default:
+    desc: Show available tasks
+    cmds:
+      - echo "Available tasks:"
+      - task --list --sort none
+    silent: true
+
+  check:
+    desc: Run all code quality checks
+    summary:
+      Runs formatting, linting, complexity checks, and all tests with coverage
+      (fails below the fail_under floor in pyproject.toml)
+    deps:
+      - env:clean:bytecodes
+    cmds:
+      - task: lint:fix:emoji
+      - task: format
+      - task: lint
+      - task: metrics:complexity
+      - task: test:coverage
+
+  build:
+    desc: Build distribution packages
+    summary: Creates wheel and source distribution packages in dist/
+    deps:
+      - env:clean
+    cmds:
+      - echo "Building distribution packages..."
+      - uv build {{.CLI_ARGS}}
+      - echo "Build complete! Packages created in dist/"
+      - cmd: python taskfiles/helpers/task-helper.py ls-al dist/
+        silent: true
+    silent: true
+
+  make:
+    desc: Complete build pipeline - run all checks, build, and show version
+    summary:
+      Full pipeline - quality checks, compliance, tests with coverage, metrics,
+      docs, build packages
+    cmds:
+      - echo "Starting build pipeline..."
+      - task: env:check
+      - task: check
+      - task: execute-pre-commit
+      - task: build
+      - task: env:sync
+      - task: check-licenses
+      - task: test:coverage
+      - task: metrics:summary
+      - task: docs:build
+      - task: version:current
+      - echo "Build pipeline completed successfully!"
+    silent: true
+
+  init:
+    desc: Initialize new project (only run once upon first creation of project).
+    cmds:
+      - git init .
+      - git add docs LICENSES scripts src tests .gitignore
+        .pre-commit-config.yaml .pymarkdown.json .python-version
+        .python-versions .shellcheckrc CHANGELOG.md DEV-README.md zensical.toml
+        pyproject.toml README.md Taskfile.yml taskfiles/ tox.ini
+      # Realizing the template can mess up formatting of the files
+      - pre-commit run blacken-docs --all-files >/dev/null || true
+      - pre-commit run trailing-whitespace --all-files >/dev/null || true
+      - pre-commit run prettier --all-files >/dev/null || true
+      - pre-commit run ruff --all-files >/dev/null || true
+      - git commit -m "Initial Framework."
+      - pre-commit install
+      - task: env:install
+      - task: reuse-enable
+    status:
+      # do not run the init task if there is a .git/ directory
+      - test -d .git
+
+  clean:
+    desc: Remove virtual environments and generated files.
+    cmds:
+      - pre-commit clean
+      - task: env:clean
+      - rm -rf .tox
+      - rm -rf .nox
+      - rm -rf .coverage
+      - rm -rf coverage.xml
+      - rm -rf metrics
+      - rm -rf site
+      - rm -rf src/*.egg-info
+      - rm -rf test-install
+      - rm -rf .*_cache
+      - rm -f requirements.txt
+      - rm -f requirements.txt.license
+      - rm -f requirements/requirements*.txt
+      - rm -f requirements/requirements*.txt.license
+      - rm -f reuse.spdx
+      - rm -f uv.lock
+    silent: true
+
+  # === Project-specific checks ===
+
+  check-licenses:
+    desc: Check that all dependency licenses are acceptable for this project.
+    cmds:
+      - task: check-reuse
+
+  check-reuse:
+    desc: Check if project is REUSE compliant.
+    vars:
+      REUSE_ENABLED:
+        sh: uv run toml get --toml-path pyproject.toml 'tool.taskfile.reuse'
+    cmds:
+      # add any missing copyrights
+      # (not deleted files, nor py.typed which must stay empty, see REUSE.toml)
+      - git diff --name-only --cached --diff-filter=d | grep -v 'py\.typed$' |
+        xargs -I {} uv run reuse annotate --skip-unrecognised -c "$(git config
+        --get user.name)" "{}"
+      # create software bill of materials
+      - uv run reuse spdx -o reuse.spdx
+    status:
+      - test "{{.REUSE_ENABLED}}" = "disabled"
+
+  reuse-enable:
+    desc: Enable using SPDX reuse for enforcing copyright and license.
+    cmds:
+      - uv run toml set --toml-path pyproject.toml tool.taskfile.reuse "enabled"
+      - sed --in-place=.bak '/export SKIP=.*$/d' .git/hooks/pre-commit
+
+  reuse-disable:
+    desc: Disable using SPDX reuse for enforcing copyright and license.
+    cmds:
+      - uv run toml set --toml-path pyproject.toml tool.taskfile.reuse
+        "disabled"
+      - sed --in-place=.bak '/export SKIP=.*$/d' .git/hooks/pre-commit
+      - sed --in-place=.bak "/# start templated/a\export SKIP='reuse'"
+        .git/hooks/pre-commit
+
+  execute-pre-commit:
+    # [private] internal task for running the pre-commit utility directly and conditionally skipping reuse hook
+    vars:
+      REUSE_ENABLED:
+        sh: uv run toml get --toml-path pyproject.toml 'tool.taskfile.reuse'
+      SKIP:
+        sh:
+          if test "{{.REUSE_ENABLED}}" = "disabled"; then echo "reuse"; else
+          echo ""; fi
+    cmds:
+      - SKIP="{{.SKIP}}" pre-commit run --all-files || true
+
+  # === Task discovery ===
+
+  help:
+    desc: Show available tasks from a namespace (defaults to main)
+    cmd: taskfile-help namespace {{.CLI_ARGS}}
+    silent: true
+
+  help:*:
+    desc:
+      Show available tasks for "all" or the given namespace or for "?" list
+      available namespaces
+    vars:
+      NAMESPACE: "{{index .MATCH 0}}"
+    cmd: taskfile-help namespace {{.NAMESPACE}}
+    silent: true
+
+  search:
+    desc: Search for tasks
+    cmd: taskfile-help search {{.CLI_ARGS}}
+    silent: true
+
+  search:*:
+    desc: Search for tasks
+    vars:
+      PATTERN: "{{index .MATCH 0}}"
+    cmd: taskfile-help search {{.PATTERN}}
+    silent: true

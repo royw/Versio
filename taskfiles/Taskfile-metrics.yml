@@ -1,0 +1,81 @@
+# SPDX-FileCopyrightText: 2024 Roy Wright
+# SPDX-FileCopyrightText: 2026 Roy Wright
+#
+# SPDX-License-Identifier: MIT
+
+version: "3"
+
+vars:
+  SRC:
+    sh: python taskfiles/helpers/task-metrics-helper.py src-paths pyproject.toml
+
+  # Every function must have a complexity below 6 (cyclomatic and cognitive).
+  MAX_COMPLEXITY: 5
+  # All project Python code.  tests/ is only checked for cognitive complexity:
+  # radon counts every assert as a branch, which says nothing about test design.
+  COMPLEXITY_PATHS: src/ scripts/ taskfiles/helpers/
+  COGNITIVE_PATHS: src/ scripts/ taskfiles/helpers/ tests/
+
+tasks:
+  # `task metrics` is equivalent to `task metrics:summary`
+  # intentionally not using a desc:, instead the summary: task has the description and indicates it is the default task
+  default:
+    cmds:
+      - task: summary
+    silent: true
+
+  # === Metrics ===
+
+  summary:
+    desc: Generate radon metrics reports into metrics/ (default metrics task)
+    summary:
+      Writes cyclomatic complexity, Halstead, maintainability index, and raw
+      metrics JSON reports
+    cmds:
+      - mkdir -p metrics
+      - uv run radon cc --show-complexity --json --min=A
+        --output-file=metrics/code-complexity.json {{.SRC}}
+      - cat metrics/code-complexity.json | uv run python3
+        scripts/metrics_cc_filter.py | head -n 20
+      - uv run radon hal --json --output-file=metrics/halstead-metrics.json
+        {{.SRC}}
+      - uv run radon mi --json --output-file=metrics/maintainability-index.json
+        {{.SRC}}
+      - uv run radon raw --json --output-file=metrics/raw-metrics.json {{.SRC}}
+    silent: true
+
+  complexity:
+    desc:
+      Check that no function exceeds the complexity limit (radon and complexipy)
+    summary:
+      Fails if any function or class has a cyclomatic or cognitive complexity
+      above MAX_COMPLEXITY (5).
+    deps:
+      - cyclomatic
+      - cognitive
+
+  cyclomatic:
+    desc: Check cyclomatic complexity with radon
+    summary:
+      Fails if any function or class has a cyclomatic complexity above
+      MAX_COMPLEXITY (5), i.e. a radon rank of B or worse.
+    cmds:
+      - echo "Checking cyclomatic complexity (max {{.MAX_COMPLEXITY}})..."
+      - |
+        out=$(uv run radon cc --show-complexity --min B {{.CLI_ARGS | default .COMPLEXITY_PATHS}})
+        if [ -n "$out" ]; then
+          echo "$out"
+          echo "FAIL: cyclomatic complexity above {{.MAX_COMPLEXITY}}"
+          exit 1
+        fi
+    silent: true
+
+  cognitive:
+    desc: Check cognitive complexity with complexipy
+    summary:
+      Fails if any function has a cognitive complexity above MAX_COMPLEXITY (5).
+    cmds:
+      - echo "Checking cognitive complexity (max {{.MAX_COMPLEXITY}})..."
+      - uv run complexipy --failed --max-complexity-allowed {{.MAX_COMPLEXITY}}
+        {{.CLI_ARGS | default .COGNITIVE_PATHS}}
+    silent: true

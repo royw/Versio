@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: 2026 Roy Wright
+#
+# SPDX-License-Identifier: MIT
+
+# Coverage badge: after CI passes on a push to master, turn its coverage report into a
+# shields.io endpoint file (https://shields.io/badges/endpoint-badge) and force-push it
+# to the "badges" branch, which holds only that file. The README's badge reads it from
+#   https://raw.githubusercontent.com/royw/Versio/badges/coverage.json
+#
+# This is a separate workflow, not a job in ci.yml, because it needs write access and
+# the release workflow calls ci.yml with read access only.
+
+name: Coverage badge
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage-badge
+  cancel-in-progress: true
+
+jobs:
+  badge:
+    name: Update coverage badge
+    if:
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read # download the coverage report from the CI run
+      contents: write # push the badges branch
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: coverage
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Write the badge file
+        run: |
+          python3 - <<'EOF'
+          import json
+
+          with open("coverage.json") as f:
+              totals = json.load(f)["totals"]
+          percent = totals["percent_covered"]
+          colors = [(100, "brightgreen"), (90, "green"), (80, "yellowgreen"), (70, "yellow"), (0, "red")]
+          color = next(name for floor, name in colors if percent >= floor)
+          badge = {
+              "schemaVersion": 1,
+              "label": "coverage",
+              "message": f"{totals['percent_covered_display']}%",
+              "color": color,
+          }
+          with open("badge.json", "w") as f:
+              json.dump(badge, f)
+          print(badge)
+          EOF
+      - uses: actions/checkout@v7
+        with:
+          path: repo
+      - name: Push the badges branch
+        working-directory: repo
+        run: |
+          git switch --orphan badges
+          mv ../badge.json coverage.json
+          git add coverage.json
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --quiet -m "coverage badge for ${{ github.event.workflow_run.head_sha }}"
+          git push --force origin badges

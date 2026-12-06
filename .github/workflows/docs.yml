@@ -1,61 +1,68 @@
-name: "Update Documentation"
-on:
-  push:
-    branches: [ master ]
-    paths:
-      - 'docs/**'
-      - '**.py'
-  pull_request:
-    branches: [ master ]
-    paths:
-      - 'docs/**'
-      - '**.py'
-  workflow_dispatch:
-    branches: [ master ]
+# SPDX-FileCopyrightText: 2026 Roy Wright
+#
+# SPDX-License-Identifier: MIT
 
-concurrency: gh-pages
+# Docs: after CI passes on a push to master, build the docs site (task docs:build) and
+# deploy it to GitHub Pages: https://royw.github.io/Versio/
+# It can also be run by hand (Actions → Docs → Run workflow) to redeploy master.
+#
+# One-time setup: Settings → Pages → Build and deployment → Source: GitHub Actions.
+
+name: Docs
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# one deployment at a time; a newer push replaces a queued one, but never cancels a
+# deployment that is already running
+concurrency:
+  group: pages
+  cancel-in-progress: false
 
 jobs:
-  docs:
+  build:
+    name: Build
+    if:
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v1
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v10.4.2 # setup-uv publishes no major-version tag
+      - uses: go-task/setup-task@v2
+        with:
+          repo-token: ${{ github.token }}
+      - name: Install
+        run: uv sync --locked --all-extras
+      - name: Build the docs
+        run: task docs:build
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site/
 
-#    - name: make /tmp directory
-#      run: mkdir -p /tmp
-#
-#    - name: Build API documentation
-#      uses: ammaraskar/sphinx-action@master
-#      with:
-#        docs-folder: docs/
-#        build-command: "sphinx-apidoc --separate -d 6 -o _src --force ../versio"
-
-    - name: Build project documentation
-      uses: ammaraskar/sphinx-action@master
-      with:
-        docs-folder: docs/
-        build-command: "sphinx-build -b html . _build"
-
-    - name: Upload documentation
-      uses: actions/upload-artifact@v1
-      with:
-        name: DocumentationHTML
-        path: docs/_build/
-
-    - name: Publish built docs to gh-pages
-      # https://github.com/peaceiris/actions-gh-pages
-      uses: peaceiris/actions-gh-pages@v3
-      with:
-        github_token: ${{ secrets.GITHUB_TOKEN }}
-
-        # If you want GitHub Pages to process your site with the static site generator Jekyll,
-        # set enable_jekyll to true.
-        enable_jekyll: true
-
-        # A source directory to deploy to GitHub Pages. The default is public.
-        # publish_dir: ./public
-        publish_dir: docs/_build
-
-        # A destination subdirectory on a publishing branch. The default is empty.
-        # destination_dir: subdir
-        destination_dir: docs
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

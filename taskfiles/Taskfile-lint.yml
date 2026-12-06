@@ -1,0 +1,258 @@
+# SPDX-FileCopyrightText: 2024 Roy Wright
+# SPDX-FileCopyrightText: 2026 Roy Wright
+#
+# SPDX-License-Identifier: MIT
+
+version: "3"
+
+tasks:
+  # `task lint` is equivalent to `task lint:src`
+  # intentionally not using a desc:, instead the src: task has the description and indicates it is the default task
+  default:
+    cmds:
+      - task: src
+    silent: true
+
+  # === Internal Helpers ===
+
+  _check_tmp:
+    desc: Internal task to check for hardcoded /tmp/ paths
+    internal: true
+    cmds:
+      - cmd:
+          python taskfiles/helpers/task-lint-helper.py check-tmp-paths
+          {{.SEARCH_PATH}}
+        silent: true
+
+  # === Linting ===
+
+  src:
+    desc: Run all linting tasks on src/ (default lint task)
+    summary: Runs ruff, mypy, deadcode, and package checks on src/
+    cmds:
+      - task: fix
+      - task: ruff
+      - task: mypy
+      - task: markdown
+      - task: emoji
+      - task: deadcode
+      - task: packages
+      - task: _check_tmp
+        vars:
+          SEARCH_PATH: "{{.SRC}}"
+      - task: fawltydeps
+      - task: caps
+      - task: shell
+      - task: reuse
+
+  tests:
+    desc:
+      Run linting on core tests with ruff and check for hardcoded /tmp/ paths
+    summary: Runs ruff, mypy on tests/ and checks for /tmp/ usage
+    cmds:
+      - uv run ruff check --fix --select I {{.CLI_ARGS | default .TESTS_CORE}}
+      - uv run mypy {{.CLI_ARGS | default .TESTS_CORE}}
+      - task: _check_tmp
+        vars:
+          SEARCH_PATH: "{{.TESTS}}"
+
+  ruff:
+    desc: Run linting with ruff
+    summary: Checks code style, imports, and common issues
+    cmds:
+      - uv run ruff check {{.CLI_ARGS | default .SRC}}
+
+  mypy:
+    desc: Run type checking with mypy
+    summary: Validates type hints and catches type errors
+    cmds:
+      - uv run mypy {{.CLI_ARGS | default .SRC}}
+
+  mypy:all:
+    desc: Run type checking with mypy across all supported Python versions
+    summary:
+      Validates type hints under each interpreter listed in .python-versions
+    cmds:
+      - uv run scripts/run-mypy-all-python-versions.sh
+    silent: true
+
+  mypy:tests:
+    desc: Run type checking with mypy on tests
+    summary: Validates type hints and catches type errors
+    cmds:
+      - uv run mypy {{.CLI_ARGS | default .TESTS}}
+
+  fix:
+    desc: Automatically fix linting issues in src/ with ruff
+    summary: Auto-fixes import sorting and safe issues in src/
+    cmds:
+      - uv run ruff check --fix --select I {{.CLI_ARGS | default .SRC}}
+
+  fix:tests:
+    desc: Automatically fix linting issues in tests/ with ruff
+    summary: Auto-fixes import sorting and safe issues in tests/
+    cmds:
+      - uv run ruff check --fix --select I {{.CLI_ARGS | default .TESTS}}
+
+  scripts:
+    desc: Run linting with ruff and check for hardcoded /tmp/ paths
+    cmds:
+      - uv run ruff check --fix --select I {{.CLI_ARGS | default .SCRIPTS}}
+      - uv run mypy {{.CLI_ARGS | default .SCRIPTS}}
+      - task: _check_tmp
+        vars:
+          SEARCH_PATH: "{{.SCRIPTS}}"
+
+  markdown:
+    desc: Lint markdown files with pymarkdownlnt
+    summary: Checks markdown formatting and style issues
+    cmds:
+      - cmd:
+          python taskfiles/helpers/task-lint-helper.py ensure-uv-tool
+          pymarkdownlnt
+        silent: true
+      - cmd:
+          uv tool run pymarkdownlnt --config .pymarkdown.json scan {{.CLI_ARGS |
+          default "*.md docs/*.md"}}
+        ignore_error: true
+
+  deadcode:
+    desc:
+      Find dead (unreachable/unused) code with deadcode (config in
+      pyproject.toml)
+    summary: Detects unused functions, classes, and imports
+    cmds:
+      - echo "Checking deadcode..."
+      - uv run deadcode {{.CLI_ARGS | default .SRC}}
+    silent: true
+
+  packages:
+    desc: Verify that __init__.py files only contain docstrings (no code)
+    summary: |
+      Ensures __init__.py files follow project conventions unless explicitly allowed by containing the following line:
+      "# NOTE: Project standard violation - no code in __init__.py files"
+    cmds:
+      - cmd: python taskfiles/helpers/task-lint-helper.py check-init-py src/
+        silent: true
+
+  duplication:
+    desc: Check for duplicate code using pylint
+    summary: Finds similar code blocks that could be refactored
+    cmds:
+      - echo "Checking for code duplication..."
+      - uv run pylint --disable=all --enable=duplicate-code {{.CLI_ARGS |
+        default .SRC}}
+    silent: true
+
+  pylint:
+    desc: Run pylint with pytest-friendly settings
+    summary:
+      Lints code with pylint, suppressing pytest fixture warnings for tests
+    cmds:
+      - echo "Running pylint..."
+      - cmd:
+          python taskfiles/helpers/task-lint-helper.py run-pylint {{.CLI_ARGS |
+          default .SRC}}
+    silent: true
+
+  fawltydeps:
+    desc: Check for undeclared and unused dependencies with fawltydeps
+    summary:
+      Compares imports against declared dependencies (config in pyproject.toml)
+    cmds:
+      - cmd: uv run fawltydeps --detailed {{.CLI_ARGS}}
+        ignore_error: true
+    silent: true
+
+  caps:
+    desc: Disallow improper capitalization of project names
+    summary: Fails on PyBind, Numpy, Cmake, CCache, Github, or PyTest spellings
+    cmds:
+      - scripts/fail_on_regex_match.sh "PyBind|Numpy|Cmake|CCache|Github|PyTest"
+    silent: true
+
+  shell:
+    desc: Lint shell scripts with shellcheck
+    summary: Runs shellcheck on all tracked *.sh files
+    cmds:
+      - git ls-files -z -- "*.sh" | xargs -0 uv run shellcheck
+    silent: true
+
+  reuse:
+    desc:
+      Perform REUSE/SPDX license compliance checks when enabled in
+      pyproject.toml
+    summary:
+      Annotates requirements files and runs reuse lint if tool.taskfile.reuse is
+      "enabled"
+    vars:
+      AUTHOR:
+        sh: uv run toml get --toml-path pyproject.toml 'project.authors[0].name'
+      LICENSE:
+        sh: uv run toml get --toml-path pyproject.toml 'project.license'
+      REUSE_ENABLED:
+        sh: uv run toml get --toml-path pyproject.toml 'tool.taskfile.reuse'
+    cmds:
+      - find . -name "requirements*.txt" -exec uv run reuse annotate --copyright
+        "{{.AUTHOR}}" --license "{{.LICENSE}}" --force-dot-license
+        --skip-existing "{}" \; | grep "Successfully" || true
+      - uv run reuse lint
+    status:
+      - test "{{.REUSE_ENABLED}}" != "enabled"
+    silent: true
+
+  emoji:
+    desc: Search for emojis in source code, docs, and configuration files
+    env:
+      EMOJI_REPLACEMENTS_MAP: "{{.EMOJI_REPLACEMENTS_MAP}}"
+    cmds:
+      - cmd:
+          python taskfiles/helpers/task-lint-helper.py check-emojis
+          'src/**/*.py'
+        silent: true
+      - cmd:
+          python taskfiles/helpers/task-lint-helper.py check-emojis
+          'tests/**/*.py'
+        silent: true
+      - cmd:
+          python taskfiles/helpers/task-lint-helper.py check-emojis
+          'docs/**/*.md'
+        silent: true
+      - cmd:
+          python taskfiles/helpers/task-lint-helper.py check-emojis 'README.md'
+        silent: true
+      - cmd:
+          python taskfiles/helpers/task-lint-helper.py check-emojis
+          'DEV-README.md'
+        silent: true
+      - cmd:
+          python taskfiles/helpers/task-lint-helper.py check-emojis
+          'zensical.toml'
+        silent: true
+
+  fix:emoji:
+    desc:
+      Remove emojis from markdown and test files (*.md, docs/*.md, tests/*.py)
+    env:
+      EMOJI_REPLACEMENTS_MAP: "{{.EMOJI_REPLACEMENTS_MAP}}"
+    cmds:
+      - cmd:
+          python taskfiles/helpers/task-lint-helper.py fix-emojis 'src/**/*.py'
+        silent: true
+      - cmd:
+          python taskfiles/helpers/task-lint-helper.py fix-emojis
+          'tests/**/*.py'
+        silent: true
+      - cmd:
+          python taskfiles/helpers/task-lint-helper.py fix-emojis 'docs/**/*.md'
+        silent: true
+      - cmd: python taskfiles/helpers/task-lint-helper.py fix-emojis 'README.md'
+        silent: true
+      - cmd:
+          python taskfiles/helpers/task-lint-helper.py fix-emojis
+          'DEV-README.md'
+        silent: true
+      - cmd:
+          python taskfiles/helpers/task-lint-helper.py fix-emojis
+          'zensical.toml'
+        silent: true

@@ -1,0 +1,133 @@
+# SPDX-FileCopyrightText: 2024 Roy Wright
+# SPDX-FileCopyrightText: 2026 Roy Wright
+#
+# SPDX-License-Identifier: MIT
+
+version: "3"
+
+tasks:
+  # === Version Management ===
+
+  # `task version` is equivalent to `task version:current`
+  # intentionally not using a desc:, instead the current: task has the description and indicates it is the default task
+  default:
+    cmds:
+      - task: current
+    silent: true
+
+  current:
+    desc: Display the current project version (default version task)
+    summary: Shows the version from pyproject.toml with 'v' prefix
+    cmds:
+      - cmd:
+          python taskfiles/helpers/task-version-helper.py current pyproject.toml
+        silent: true
+    silent: true
+
+  pyproject:
+    desc: Extract version from pyproject.toml (internal task)
+    summary: Returns raw version number without prefix
+    cmds:
+      - cmd:
+          python taskfiles/helpers/task-version-helper.py version pyproject.toml
+        silent: true
+    silent: true
+
+  pypi:
+    desc:
+      Get the current version of the given package(s) from PyPI as PEP 508
+      dependency specifier(s)
+    summary: |
+      Get the current version of the given package(s) from PyPI and output as PEP508 dependency specifier(s).
+      Example usage:
+      ➤ task version:pypi -- httpx tomlkit
+      httpx>=0.27.0
+      tomlkit>=0.13.0
+    cmds:
+      - scripts/latest_pypi_version.sh {{.CLI_ARGS}}
+    silent: true
+
+  _bumper:
+    desc:
+      Internal task to bump version (used by version:bump, version:bump:minor,
+      or version:bump:major)
+    summary: Validates clean git state, bumps version, commits changes
+    internal: true
+    deps:
+      - task: _bumper:posix
+        vars:
+          LEVEL: "{{.LEVEL}}"
+      - task: _bumper:windows
+        vars:
+          LEVEL: "{{.LEVEL}}"
+    cmds: []
+
+  _bumper:posix:
+    desc:
+      Internal task to bump version (used by version:bump, version:bump:minor,
+      or version:bump:major)
+    summary: Validates clean git state, bumps version, commits changes
+    internal: true
+    platforms: [linux, darwin]
+    cmds:
+      - |
+        if [ -n "$(git status --porcelain)" ]; then
+          echo "❌ Error: There are uncommitted changes. Please commit or stash them first."
+          exit 1
+        fi
+      - echo "📈 Bumping {{.LEVEL}} version..."
+      - uv run version_bumper bump {{.LEVEL}}
+      - echo "✅ Version bumped! New version:"
+      - task: current
+      - |
+        NEW_VERSION=$(task version:pyproject)
+        git add pyproject.toml uv.lock
+        git commit -m "chore: bump version to ${NEW_VERSION}"
+        echo "✅ Changes committed"
+      - echo "💡 Run 'task release' to prepare and build the release"
+    silent: true
+
+  _bumper:windows:
+    desc:
+      Internal task to bump version (used by version:bump, version:bump:minor,
+      or version:bump:major)
+    summary: Validates clean git state, bumps version, commits changes
+    internal: true
+    platforms: [windows]
+    cmds:
+      - cmd: |
+          powershell -NoProfile -Command "if (git status --porcelain) { Write-Host '❌ Error: There are uncommitted changes. Please commit or stash them first.'; exit 1 }"
+        silent: true
+      - echo "📈 Bumping {{.LEVEL}} version..."
+      - uv run version_bumper bump {{.LEVEL}}
+      - echo "✅ Version bumped! New version:"
+      - task: current
+      - cmd: |
+          powershell -NoProfile -Command "$NewVersion = (python taskfiles/helpers/task-version-helper.py version pyproject.toml).Trim(); git add pyproject.toml uv.lock; git commit -m (\"chore: bump version to $NewVersion\"); Write-Host '✅ Changes committed'"
+        silent: true
+      - echo "💡 Run 'task release' to prepare and build the release"
+    silent: true
+
+  bump:
+    desc: Bump the patch version in pyproject.toml
+    summary: Increments patch version (e.g., 1.2.3 → 1.2.4) and commits
+    cmds:
+      - task: _bumper
+        vars:
+          LEVEL: patch
+
+  bump:minor:
+    desc: Bump the minor version in pyproject.toml
+    summary: Increments minor version (e.g., 1.2.3 → 1.3.0) and commits
+    cmds:
+      - task: _bumper
+        vars:
+          LEVEL: minor
+
+  bump:major:
+    desc: Bump the major version in pyproject.toml
+    summary: Increments major version (e.g., 1.2.3 → 2.0.0) and commits
+    cmds:
+      - task: _bumper
+        vars:
+          LEVEL: major
