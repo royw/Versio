@@ -1,268 +1,288 @@
-## Welcome to Versio
+<!--
+SPDX-FileCopyrightText: 2013 Roy Wright
+SPDX-FileCopyrightText: 2026 Roy Wright
 
-### Latin
+SPDX-License-Identifier: MIT
+-->
 
-    Noun
-    1. a turning, change, version
+# Versio
 
-### Build Information
+[![CI](https://github.com/royw/Versio/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/royw/Versio/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Froyw%2FVersio%2Fbadges%2Fcoverage.json)](https://github.com/royw/Versio/actions/workflows/coverage-badge.yml)
+[![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-blue)](https://royw.github.io/Versio/)
+[![PyPI - Version](https://img.shields.io/pypi/v/Versio.svg)](https://pypi.org/project/Versio)
+[![PyPI - Python Version](https://img.shields.io/pypi/pyversions/Versio.svg)](https://pypi.org/project/Versio)
 
-![GitHub](https://img.shields.io/github/license/royw/Versio?style=for-the-badge)
-![GitHub Workflow Status](https://img.shields.io/github/workflow/status/royw/Versio/Python%20package?style=for-the-badge)
-![PyPI - Status](https://img.shields.io/pypi/status/Versio?style=for-the-badge)
-![PyPI - Format](https://img.shields.io/pypi/format/Versio?style=for-the-badge)
-![Code style](https://img.shields.io/badge/code%20style-random-brightgreen?style=for-the-badge&logo=appveyor)
-[![Python Lint](https://github.com/royw/Versio/actions/workflows/pr-lint.yml/badge.svg)](https://github.com/royw/Versio/actions/workflows/pr-lint.yml)
+_Latin, noun: a turning, change, version._
 
-* [Syntax Errors](http://royw.github.io/Versio/reports/flake8-syntax-errors-3.9.txt)
-* [Potential Problems](http://royw.github.io/Versio/reports/flake8-problems-3.9.txt)
-* [Unit Test Report](http://royw.github.io/Versio/reports/pytest-results-3.9.html) 
-  ([XML](http://royw.github.io/Versio/reports/pytest-results-3.9.xml))
-* [Code Coverage Report](http://royw.github.io/Versio/reports/coverage-report-3.9/index.html) 
-  ([XML](http://royw.github.io/Versio/reports/coverage-3.9.xml))
+______________________________________________________________________
 
-### About Versio
+## Table of Contents
 
-Versio is a generic version class that supports comparison and version bumping (incrementing by part, for example
-you may bump the minor part of '1.2.3' yielding '1.3.0').
+<!-- TOC -->
 
-Four version schemes are included:
+- [Versio](#versio)
+  - [Table of Contents](#table-of-contents)
+  - [Overview](#overview)
+    - [Only need PEP 440? Use packaging](#only-need-pep-440-use-packaging)
+  - [Installation](#installation)
+  - [Usage](#usage)
+    - [Parsing and comparing](#parsing-and-comparing)
+    - [Bumping](#bumping)
+    - [Choosing version schemes](#choosing-version-schemes)
+    - [Defining your own version scheme](#defining-your-own-version-scheme)
+  - [Version schemes](#version-schemes)
+    - [PEP 440](#pep-440)
+    - [Semantic Versioning](#semantic-versioning)
+    - [Simple, Perl and variable dotted integer schemes](#simple-perl-and-variable-dotted-integer-schemes)
+  - [Upgrading from Versio 0.x](#upgrading-from-versio-0x)
+  - [Development](#development)
+  - [License](#license)
 
-* **Simple3VersionScheme** which supports 3 numerical part versions (A.B.C where A, B, and C are integers)
-* **Simple4VersionScheme** which supports 4 numerical part versions (A.B.C.D where A, B, C, and D are integers)
-* **Pep440VersionScheme** which supports PEP 440 (http://www.python.org/dev/peps/pep-0440/) versions
-  (N[.N]+[{a|b|c|rc}N][.postN][.devN][+local])
-* **PerlVersionScheme** which supports 2 numerical part versions where the second part is at least two digits
-  (A.BB where A and B are integers and B is zero padded on the left.  For example:  1.02, 1.34, 1.567)
+<!-- /TOC -->
 
-If you don't specify which version scheme the version instance uses, then it will use the first scheme from the
-**SupportedVersionSchemes** list that successfully parses the version string
+## Overview
 
-By default, **Pep440VersionScheme** is the supported scheme.  To change to a different list of schemes, use the
-**Version.set_supported_version_schemes(schemes)**.  For example::
+Versio is a generic version class that supports several version schemes,
+comparison, and version bumping (incrementing by part, for example bumping the
+minor part of `1.2.3` yields `1.3.0`).
 
-    from versio.version_scheme import Simple3VersionScheme, PerlVersionScheme
-    Version.set_supported_version_schemes([Simple3VersionScheme, PerlVersionScheme])
+- **Version schemes**: PEP 440, Semantic Versioning 2.0.0, A.B.C, A.B.C.D,
+  A.B.C.D.E, Perl style A.BB, any number of dotted integers, and your own.
+- **Immutable and hashable**: bumping returns a new version, and versions can be
+  used in sets and as dictionary keys.
+- **Correct ordering**: PEP 440 parsing, normalization and ordering are tested
+  against `packaging.version`, and SemVer against the precedence rules of the
+  specification.
+- **No dependencies**, fully typed, Python 3.11 and newer.
 
-In addition, you may define your own version scheme by creating a new VersionScheme instance.
+### Only need PEP 440? Use packaging
 
-The VersionScheme class defines the version scheme.
+If you only need to parse, normalize and compare PEP 440 versions (Python
+package versions), use
+[`packaging.version`](https://packaging.pypa.io/en/stable/version.html) from
+the PyPA's [packaging](https://pypi.org/project/packaging/) library. It is the
+reference implementation used by pip, and you very likely have it installed
+already:
 
-A version scheme consists of:
+```python
+from packaging.version import Version
 
-* a name,
-* a regular expression used to parse the version string,
-* the regular expression flags to use (mainly to allow verbose regexes),
-* a format string used to reassemble the parsed version into a string,
-* an optional list of field types (if not specified, assumes all fields are strings),
-* a list of field names used for accessing the components of the version.
-* an optional subfield dictionary with the key being a field name, and the value being a list of sub-field names.
-  For example, in the **Pep440VersionScheme**, the "Release" field may contain multiple parts, so we use
-  subfield names for the parts.  Say we have a version of "1.2.3rc1", the "1.2.3" is the release field, then
-  "1" is the "major" subfield, "2" is the "minor" subfield, and "3" is the "tiny" subfield.
-* a "clear" value used to set the field values to the right of the field being bumped,
-* a sequence dictionary where the keys are the field names, and the values are a list of allowed values.
-  The list must be in bump order.  Bumping the last value in the list has no effect.
+assert Version("1.0.dev1") < Version("1.0a1") < Version("1.0")
+```
 
-Note, you need to manually maintain consistency between the regular expression,
-the format string, the optional field types, and the fields list.  For example,
-if your version scheme has N parts, then the regular expression should match
-into N groups, the format string should expect N arguments to the str.format()
-method, and there must be N unique names in the fields list.
+Use Versio when you also need to **bump** versions, or to work with **version
+schemes other than PEP 440**.
 
-### Installation
+## Installation
 
-From pypi::
+```console
+pip install Versio
+```
 
-    pip install Versio
+## Usage
 
+### Parsing and comparing
 
-### Usage
+```python
+from versio import Version
 
-First let's just play with the comparing and bumping versions::
+v = Version("1.2.3rc1")
+print(v)  # 1.2.3rc1
 
-    >>> from versio.version import Version
-    >>> from versio.version_scheme import Pep440VersionScheme
-    >>> v1 = Version('1.2.3rc4.post5.dev6', scheme=Pep440VersionScheme)
-    >>> v2 = Version('1.2.3rc4.post5.dev7', scheme=Pep440VersionScheme)
-    >>> v1 == v2
-    False
-    >>> v1 < v2
-    True
-    >>> v1.bump('dev')
-    True
-    >>> str(v1)
-    '1.2.3rc4.post5.dev7'
-    >>> v1 == v2
-    True
-    >>> v1.bump('pre')
-    True
+# PEP 440 ordering
+assert Version("1.0.dev1") < Version("1.0a1") < Version("1.0a10") < Version("1.0rc1") < Version("1.0")
+assert Version("1.0") < Version("1.0.post1") < Version("1.0.1")
 
-Now let's look in the PEP 440 scheme::
+# PEP 440 normalization
+print(Version("v1.0-RC1"))  # 1.0rc1
+assert Version("1.0") == Version("1.0.0")
 
-    >>> Pep440VersionScheme.fields
-    ['release', 'pre', 'post', 'dev', 'local']
-    >>> Pep440VersionScheme.format_str
-    '{0}{1}{2}{3}{4}'
+# versions compare with strings, which are parsed with the version's scheme
+assert Version("1.0") < "1.1"
 
-The fields are used by the **bump(field)** method in the above example.  We skipped bumping the release above so let's
-do it here::
+# versions are hashable
+assert len({Version("1.0"), Version("1.0.0")}) == 1
 
-    >>> v1 = Version('1.2.3rc4.post5.dev6', scheme=Pep440VersionScheme)
-    >>> str(v1)
-    '1.2.3rc4.post5.dev6'
-    >>> v1.bump('release')
-    True
-    >>> str(v1)
-    '1.2.4'
+print(sorted(Version(s) for s in ["1.0", "1.0rc1", "0.9", "1.0.post1"]))
+# [Version('0.9', ...), Version('1.0rc1', ...), Version('1.0', ...), Version('1.0.post1', ...)]
+```
 
-For PEP 440, the release part is defined as "N[.N]+".  We can bump specific parts of the release by using an
-index like::
+A string that the scheme(s) can not parse raises `InvalidVersionError` (a
+`ValueError`):
 
-    >>> v1.bump('release', 2)
-    True
-    >>> str(v1)
-    '1.2.5'
-    >>> v1.bump('release', 1)
-    True
-    >>> str(v1)
-    '1.3.0'
-    >>> v1.bump('release', 0)
-    True
-    >>> str(v1)
-    '2.0.0'
+```python
+from versio import InvalidVersionError, Version
 
-To use a name directly, we use the concept of subfields which are mapped to a field/index pair::
+try:
+    Version("not a version")
+except InvalidVersionError as ex:
+    print(ex)  # Can not parse "not a version" with the version scheme(s): pep440
+```
 
-    >>> Pep440VersionScheme.subfields
-    {'tiny2': ['Release', 3], 'major': ['Release', 0], 'tiny': ['Release', 2], 'minor': ['Release', 1]}
+### Bumping
 
-    >>> v1 = Version('1.2.3rc4.post5.dev6', scheme=Pep440VersionScheme)
-    >>> str(v1)
-    '1.2.3rc4.post5.dev6'
-    >>> v1.bump('tiny')
-    True
-    >>> str(v1)
-    '1.2.4'
-    >>> v1.bump('minor')
-    True
-    >>> str(v1)
-    '1.3.0'
-    >>> v1.bump('major')
-    True
-    >>> str(v1)
-    '2.0.0'
+Versions are immutable: `bump()` returns a new version. Bumping a field clears
+the fields to its right.
 
-Now that you've seen the version scheme in action, let's take a look at how it is defined::
+```python
+from versio import Version
 
-    Pep440VersionScheme = VersionScheme(name="pep440",
-                                        parse_regex=r"""
-                                        ^
-                                        (\d[\.\d]*(?<= \d))
-                                        ((?:[abc]|rc)\d+)?
-                                        (?:(\.post\d+))?
-                                        (?:(\.dev\d+))?
-                                        (?:(\+(?![.])[a-zA-Z0-9\.]*[a-zA-Z0-9]))?
-                                        $
-                                        """,
-                                        compare_order=[0, 1, 2, 3, 4],
-                                        compare_fill=['~', '~', '', '~', ''],
-                                        parse_flags=re.VERBOSE,
-                                        clear_value=None,
-                                        format_str='{0}{1}{2}{3}{4}',
-                                        fields=['Release', 'Pre', 'Post', 'Dev', 'Local'],
-                                        subfields={'Release': ['Major', 'Minor', 'Tiny', 'Tiny2']},
-                                        sequences={'Pre': ['a', 'b', 'c', 'rc'],
-                                                   'Post': ['.post'],
-                                                   'Dev': ['.dev'],
-                                                   'Local': ['+']},
-                                        description=dedent("""\
-                                            PEP 440
-                                            Public version identifiers MUST comply with the following scheme:
+v = Version("1.2.3")
+print(v.bump("minor"))  # 1.3.0
+print(v)  # 1.2.3, unchanged
+print(v.bump())  # 1.2.4, the least significant field
+print(v.bump("pre"))  # 1.2.3a1
+print(Version("1.2.3a1").bump("pre", 0))  # 1.2.3b1, sub_index 0 bumps the label
+print(Version("1.2.3b1").bump("pre"))  # 1.2.3b2, the default bumps the number
+print(Version("1.2.3rc1").bump("pre", 0, promote=True))  # 1.2.3, past "rc" promotes to the release
+print(Version("1.2").bump("micro"))  # 1.2.1
+print(Version("1.2.3").bump(sequence=0))  # 2.0.0, by position
+```
 
-                                            N[.N]+[{a|b|c|rc}N][.postN][.devN][+local]
+A bump that is not possible raises `BumpError` (a `ValueError`), for example an
+unknown field, or bumping the `rc` label without `promote=True`.
 
-                                            Public version identifiers MUST NOT include leading or trailing whitespace.
+### Choosing version schemes
 
-                                            Public version identifiers MUST be unique within a given distribution.
+Without a scheme, a version is parsed with the first scheme in
+`Version.supported_version_schemes` that can parse it. By default that is just
+PEP 440.
 
-                                            Public version identifiers are separated into up to five segments:
+```python
+from versio import SemVerVersionScheme, Simple3VersionScheme, Version
 
-                                                Release segment: N[.N]+
-                                                Pre-release segment: {a|b|c|rc}N
-                                                Post-release segment: .postN
-                                                Development release segment: .devN
-                                                Local release segment: +local
+# a scheme for one version
+v = Version("1.2.3-rc.1+build.5", scheme=SemVerVersionScheme)
+print(v.bump("prerelease"))  # 1.2.3-rc.2
 
-                                            The local version labels MUST be limited to the following set of permitted
-                                            characters:
+# or the schemes tried for every version
+Version.set_supported_version_schemes([SemVerVersionScheme, Simple3VersionScheme])
+```
 
-                                                ASCII letters ( [a-zA-Z] )
-                                                ASCII digits ( [0-9] )
-                                                periods ( . )
+Versions of different schemes can not be compared: `==` is False and `<`
+raises `TypeError`.
 
-                                            Local version labels MUST start and end with an ASCII letter or digit.
-                                        """))
+### Defining your own version scheme
 
-The **parse_regex** and **parse_flags** do what you think by parsing a string into a list containing regex groups,
-except the group list is zero indexed to the first matching group.
+A `VersionScheme` is defined by a regular expression with one group per field:
 
-The **format_str** and **format_types** control how the version is converted to a string in **__str__()**.  Basically
-**format_str.format(*args)** is called where the args is a list built by casting each of the version's groups using
-the corresponding type from the  **format_types** list.  If you don't specify a **format_types**, then each group
-is cast as a str.
+```python
+from versio import Version, VersionScheme
 
-The **clear_value** typically should be '0' for numeric versions and None for non-numeric.  Basically it specifies
-what to put in the groups to the right of the group being bumped.
+build_scheme = VersionScheme(
+    name="build",
+    parse_regex=r"(\d+\.\d+)(-[a-z]+\d+)?",  # one group per field
+    clear_value=None,  # the value of fields to the right of a bumped field
+    format_str="{0}{1}",  # reassembles the parts
+    fields=["release", "stage"],
+    subfields={"release": ["major", "minor"]},  # the dotted numbers within a field
+    sequences={"stage": ["-alpha", "-beta"]},  # a field's labels, in bump order
+    compare_fill=["", "~"],  # compared in place of an absent field: "~" sorts last
+)
 
-The **sequences** dictionary maps text to prepend to a group when formatting.  The dictionary keys must be in the
-**fields** list.  To progress through the sequence, bump the field with an index of 0.  An index of 1 bumps the numeric
-part of the group.  For example::
+v = Version("1.2-alpha3", scheme=build_scheme)
+print(v.bump("stage", 0))  # 1.2-beta1
+print(v.bump("minor"))  # 1.3
+assert Version("1.2-beta1", scheme=build_scheme) < Version("1.2", scheme=build_scheme)
+```
 
-    >>> v1 = Version('1.2.3a4.post5.dev6', scheme=Pep440VersionScheme)
-    >>> str(v1)
-    '1.2.3a4.post5.dev6'
-    >>> v1.bump('pre', 0)
-    True
-    >>> str(v1)
-    '1.2.3b1'
-    >>> v1.bump('pre', 1)
-    True
-    >>> str(v1)
-    '1.2.3b2'
-    >>> v1.bump('pre', 0)
-    True
-    >>> str(v1)
-    '1.2.3c1'
-    >>> v1.bump('pre', 0)
-    True
-    >>> str(v1)
-    '1.2.3rc1'
-    >>> v1.bump('pre', 0)
-    False
-    >>> str(v1)
-    '1.2.3rc1'
+Keep the regular expression, the format string and the field list consistent:
+for N fields the regular expression needs N groups and the format string N
+arguments. For a variable number of segments use `VersionSplitScheme`, and for
+anything else subclass `AVersionScheme`.
 
-Notice that bumping fails at the end of the sequence, and the version is not changed.  You can override this behavior
-by setting the "promote" argument to True, resulting in the field being removed at the end of the field's sequence.
-For example:
+## Version schemes
 
+| Scheme | Example | Fields |
+| ------------------------------------ | ------------------------ | --------------------------------------------------------- |
+| `Pep440VersionScheme` (the default) | `1!2.0.1rc1.post2+local` | epoch, release (major, minor, micro), pre, post, dev, local |
+| `SemVerVersionScheme` | `1.2.3-rc.1+build.5` | major, minor, patch, prerelease, build |
+| `Simple3VersionScheme` | `1.2.3` | major, minor, tiny |
+| `Simple4VersionScheme` | `1.2.3.4` | major, minor, tiny, tiny2 |
+| `Simple5VersionScheme` | `1.2.3.4.5` | major, minor, tiny, build, patch |
+| `PerlVersionScheme` | `1.02` | major, minor |
+| `VariableDottedIntegerVersionScheme` | `1.2.3.4.5.6` | none, bump by `sequence` |
 
-    >>> v1 = Version('1.2.3rc1', scheme=Pep440VersionScheme)
-    >>> str(v1)
-    '1.2.3rc1'
-    >>> v1.bump('pre', 0)
-    False
-    >>> str(v1)
-    '1.2.3rc1'
-    >>> v1.bump('pre', 0, promote=True)
-    True
-    >>> str(v1)
-    '1.2.3'
+Field names are case insensitive.
 
-That's it.
+### PEP 440
 
-There are more examples in *tests/version_test.py*.  You may test directly with *py.test* or against multiple
-python versions with *tox*.
+The
+[PyPA version specifiers](https://packaging.python.org/en/latest/specifications/version-specifiers/)
+(originally PEP 440): `[N!]N(.N)*[{a|b|rc}N][.postN][.devN][+local]`.
 
-Enjoy!
+- Every spelling the specification allows is accepted and normalized: case,
+  `-`/`_`/`.` separators, `alpha`/`beta`/`c`/`pre`/`preview`, `rev`/`r`,
+  implicit numbers (`1.0.post` is `1.0.post0`, `1.0-1` is `1.0.post1`), a
+  leading `v`, and surrounding whitespace.
+- Bumping `release` (or `major`, `minor`, `micro`) clears pre, post, dev and
+  local. A subfield past the end adds numbers: `1.2` bump `micro` is `1.2.1`.
+- Bumping `epoch` keeps the rest of the version.
+- For `pre`, `post`, `dev` and `local`, `sub_index` 0 bumps the label (`a` →
+  `b` → `rc`) and -1 (the default) bumps the number. Starting a pre-release on a
+  final release (`1.0` → `1.0a1`) gives a lower version, so you usually bump the
+  release too.
+- The default field is the least significant of dev, post and pre that is
+  present, else the last release number.
+
+### Semantic Versioning
+
+[Semantic Versioning 2.0.0](https://semver.org/):
+`MAJOR.MINOR.PATCH[-PRERELEASE][+BUILD]`.
+
+- Precedence follows the specification, and build metadata is ignored, so
+  `1.0.0+a == 1.0.0+b`.
+- Bumping major, minor or patch removes the prerelease and build.
+- Bumping prerelease (or build) increments its last identifier when numeric,
+  else appends `.1`: `rc` → `rc.1` → `rc.2`.
+- The default field is prerelease when present, else patch.
+
+### Simple, Perl and variable dotted integer schemes
+
+- `Simple5VersionScheme` also accepts four numbers, filling in the fifth as 0:
+  `1.2.3.4` is `1.2.3.4.0`.
+- `PerlVersionScheme` formats the minor number with at least two digits: `1.2`
+  is `1.02`.
+- `VariableDottedIntegerVersionScheme` treats missing segments as zero, so
+  `1.2 == 1.2.0`, and bumps by position: `Version("1.2", scheme=...).bump(sequence=3)`
+  is `1.2.0.1`.
+
+## Upgrading from Versio 0.x
+
+Versio 1.0 has breaking changes:
+
+- **Versions are immutable.** `bump()` returns a new version instead of changing
+  the version and returning True or False. Replace `v.bump("minor")` with
+  `v = v.bump("minor")`.
+- **Errors raise.** A bump that is not possible raises `BumpError` instead of
+  returning False. A version that can not be parsed raises
+  `InvalidVersionError`, which is still an `AttributeError` (as before) as well
+  as a `ValueError`. A version that is not a string raises `TypeError`.
+- **PEP 440 versions are normalized.** `1.0c1` is `1.0rc1`, and `1.0-1`,
+  `1.0.a1` and `v1.0` are now valid. The pre-release sequence is `a`, `b`, `rc`.
+  `Version.parts` starts with the new epoch field, and the parts are a tuple.
+- **The default bump field of PEP 440** is the least significant of dev, post
+  and pre that is present, else the last release number (it was local).
+- **Comparisons** only work between versions of the same scheme, or with
+  strings. Other types are no longer parsed with `str()`.
+- Python 3.11 or newer is required.
+
+See the [changelog](CHANGELOG.md) for everything that changed.
+
+## Development
+
+See the [Developer README](DEV-README.md). In short, with
+[Task](https://taskfile.dev/) and [uv](https://docs.astral.sh/uv/) installed:
+
+```console
+git clone https://github.com/royw/Versio.git
+cd Versio
+task env:install
+task make
+```
+
+## License
+
+Versio is distributed under the terms of the
+[MIT](https://spdx.org/licenses/MIT.html) license.

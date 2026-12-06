@@ -1,0 +1,95 @@
+# SPDX-FileCopyrightText: 2026 Roy Wright
+#
+# SPDX-License-Identifier: MIT
+
+# Floorplan: an interactive map of this codebase in floorplan/ (kept out of git), made by
+# the floorplan Claude Code plugin. These tasks only work where that plugin is installed;
+# without it they stop with a message. The plugin's directory is looked up per task, not
+# for the whole Taskfile, so other tasks never depend on it.
+
+version: "3"
+
+tasks:
+  # `task floorplan` is equivalent to `task floorplan:serve`
+  # intentionally not using a desc:, instead the serve: task has the description and indicates it is the default task
+  default:
+    cmds:
+      - task: serve
+    silent: true
+
+  create:
+    desc: Create the floorplan map of this codebase with Claude
+    summary: |
+      Starts Claude Code with the floorplan skill, which scans the code, plans the map,
+      writes a name and description for every file, and opens the map in the browser.
+      Needs the claude command. If a map already exists, use floorplan:update instead.
+    interactive: true
+    vars:
+      FLOORPLAN_DIR:
+        sh: python taskfiles/helpers/task-floorplan-helper.py skill-dir
+    preconditions:
+      - sh: '[ -n "{{.FLOORPLAN_DIR}}" ]'
+        msg:
+          The floorplan Claude Code plugin is not installed (install it in
+          Claude Code with /plugin)
+      - sh: command -v claude
+        msg: The claude command (Claude Code) is not on the PATH
+      - sh: "[ ! -f floorplan/architecture.json ]"
+        msg:
+          A floorplan already exists; run task floorplan:update, or ask Claude
+          to "update the floorplan"
+    cmds:
+      - claude "/floorplan:floorplan"
+
+  update:
+    desc: Refresh the floorplan map after code changes (no Claude needed)
+    summary: |
+      Re-scans the code, carries descriptions over to moved or renamed files, drops deleted
+      files, flags changed ones and rebuilds the map. It lists anything new that still needs
+      a description: for those, ask Claude to "update the floorplan".
+    vars:
+      FLOORPLAN_DIR:
+        sh: python taskfiles/helpers/task-floorplan-helper.py skill-dir
+    preconditions:
+      - sh: '[ -n "{{.FLOORPLAN_DIR}}" ]'
+        msg:
+          The floorplan Claude Code plugin is not installed (install it in
+          Claude Code with /plugin)
+      - sh: command -v node
+        msg: Node.js (the node command) is not on the PATH
+      - sh: "[ -f floorplan/architecture.json ]"
+        msg: There is no floorplan yet; run task floorplan:create
+    cmds:
+      - node "{{.FLOORPLAN_DIR}}/scripts/refresh.mjs" .
+
+  serve:
+    desc: Open the floorplan map in the browser (default floorplan task)
+    summary: |
+      Starts the map's server in the background (or reuses a running one) and opens the map
+      in the browser. The server stops on its own a couple of hours after the last tab
+      closes, or with task floorplan:stop.
+    vars:
+      FLOORPLAN_DIR:
+        sh: python taskfiles/helpers/task-floorplan-helper.py skill-dir
+    preconditions:
+      - sh: '[ -n "{{.FLOORPLAN_DIR}}" ]'
+        msg:
+          The floorplan Claude Code plugin is not installed (install it in
+          Claude Code with /plugin)
+      - sh: command -v node
+        msg: Node.js (the node command) is not on the PATH
+      - sh: "[ -f floorplan/index.html ]"
+        msg: There is no floorplan yet; run task floorplan:create
+    cmds:
+      - node "{{.FLOORPLAN_DIR}}/scripts/open.mjs" .
+
+  stop:
+    desc: Stop the floorplan map's background server
+    summary: Stops the server started by floorplan:serve, if one is running.
+    preconditions:
+      - sh: command -v node
+        msg: Node.js (the node command) is not on the PATH
+      - sh: "[ -f floorplan/serve.mjs ]"
+        msg: There is no floorplan here, so no server to stop
+    cmds:
+      - node floorplan/serve.mjs --stop

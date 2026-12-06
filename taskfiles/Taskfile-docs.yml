@@ -1,0 +1,92 @@
+# SPDX-FileCopyrightText: 2024 Roy Wright
+# SPDX-FileCopyrightText: 2026 Roy Wright
+#
+# SPDX-License-Identifier: MIT
+
+version: "3"
+
+tasks:
+  # `task docs` is equivalent to `task docs:serve`
+  # intentionally not using a desc:, instead the serve: task has the description and indicates it is the default task
+  default:
+    cmds:
+      - task: serve
+    silent: true
+
+  # === Documentation ===
+
+  generate-tests:
+    desc: Generate test documentation table from test docstrings
+    summary: Extracts test info and creates docs/generated/tests.md
+    cmds:
+      - cmd:
+          python taskfiles/helpers/task-docs-helper.py generate-tests
+          scripts/generate_test_docs.py
+    silent: true
+
+  generate-metrics:
+    desc: Generate project metrics documentation
+    summary: Runs dev-metrics.py and creates docs/generated/metrics.md
+    cmds:
+      - cmd:
+          python taskfiles/helpers/task-docs-helper.py generate-metrics
+          scripts/dev-metrics.py
+    silent: true
+
+  generate:
+    desc: Generate all auto-generated documentation
+    summary: Runs all documentation generators (tests, metrics)
+    cmds:
+      - task: generate-tests
+      - task: generate-metrics
+    silent: true
+
+  build:
+    desc: Build documentation with Zensical
+    summary: Generates static documentation site in site/ directory
+    deps:
+      - generate
+    cmds:
+      - cmd:
+          python taskfiles/helpers/task-docs-helper.py zensical-build
+          '{{.CLI_ARGS | default ""}}'
+    silent: true
+
+  serve:
+    desc: Serve documentation locally for development (default docs task)
+    summary: Starts local server with live reload at http://127.0.0.1:8000
+    cmds:
+      - uv run zensical serve {{.CLI_ARGS}}
+    silent: true
+
+  open:
+    desc: Serve documentation and open in the browser
+    summary: Starts local server and opens the site in the default browser
+    cmds:
+      - uv run zensical serve --open
+    silent: true
+
+  clean:
+    desc: Clean generated documentation files
+    summary: Removes site/ directory and generated docs
+    cmds:
+      - cmd: python taskfiles/helpers/task-docs-helper.py rm-rf site/
+        silent: true
+      - cmd:
+          python taskfiles/helpers/task-docs-helper.py rm-rf
+          docs/generated/tests.md
+        silent: true
+      - cmd:
+          python taskfiles/helpers/task-docs-helper.py rm-rf
+          docs/generated/metrics.md
+        silent: true
+    silent: true
+
+  watch:
+    desc: Build and serve documentation with live reload
+    summary: Combines build and serve for development workflow
+    deps:
+      - build
+    cmds:
+      - task: serve
+    silent: true

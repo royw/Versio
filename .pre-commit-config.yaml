@@ -1,0 +1,114 @@
+# SPDX-FileCopyrightText: 2024 Roy Wright
+# SPDX-FileCopyrightText: 2026 Roy Wright
+#
+# SPDX-License-Identifier: MIT
+
+default_language_version:
+  # force all unspecified python hooks to run python3
+  python: python3.12
+
+ci:
+  autoupdate_commit_msg: "chore: update pre-commit hooks"
+  autofix_commit_msg: "style: pre-commit fixes"
+
+repos:
+  - repo: https://github.com/fsfe/reuse-tool
+    rev: v6.3.0
+    hooks:
+      - id: reuse
+        exclude: ^(\.vscode/|uv\.lock$)
+
+  - repo: https://github.com/asottile/pyupgrade
+    rev: v3.22.0
+    hooks:
+      - id: pyupgrade
+
+  - repo: https://github.com/adamchainz/blacken-docs
+    rev: "1.20.0"
+    hooks:
+      - id: blacken-docs
+        # match ruff's line-length, as ruff format also formats code blocks in markdown
+        args: [--line-length=119]
+        additional_dependencies: [black==24.*]
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: "v6.0.0"
+    hooks:
+      - id: check-added-large-files
+        exclude: ^uv\.lock$
+      - id: check-case-conflict
+      - id: check-merge-conflict
+      - id: check-symlinks
+      - id: check-yaml
+      - id: check-toml
+      - id: debug-statements
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+      - id: name-tests-test
+        args: ["--pytest-test-first"]
+      #      - id: requirements-txt-fixer
+      - id: trailing-whitespace
+
+  #  - repo: https://github.com/pre-commit/pygrep-hooks
+  #    rev: "v1.10.0"
+  #    hooks:
+  #      - id: rst-backticks
+  #      - id: rst-directive-colons
+  #      - id: rst-inline-touching-normal
+  #
+  - repo: https://github.com/pre-commit/mirrors-prettier
+    rev: "v4.0.0-alpha.8"
+    hooks:
+      - id: prettier
+        types_or: [yaml, html, css, scss, javascript, json]
+        args: [--prose-wrap=always]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: "v0.17.5"
+    hooks:
+      - id: ruff
+        args: ["--fix", "--show-fixes"]
+      - id: ruff-format
+
+  - repo: local
+    hooks:
+      - id: run-mypy-all-python-versions
+        name: run-mypy-all-python-versions
+        entry: scripts/run-mypy-all-python-versions.sh
+        pass_filenames: false
+        language: python
+        # use your preferred Python version
+        language_version: python3.12
+        types: [python]
+
+  - repo: https://github.com/codespell-project/codespell
+    rev: "v2.4.3"
+    hooks:
+      - id: codespell
+        exclude: ^uv\.lock$
+
+  #  - repo: https://github.com/shellcheck-py/shellcheck-py
+  #    rev: "v0.10.0.1"
+  #    hooks:
+  #      - id: shellcheck
+  #
+  - repo: local
+    hooks:
+      - id: disallow-caps
+        name: Disallow improper capitalization
+        language: pygrep
+        entry: PyBind|Numpy|Cmake|CCache|Github|PyTest
+        exclude: ^(\.pre-commit-config\.yaml|.*Taskfile.*\.ya?ml|.*\.md)$
+
+  - repo: https://github.com/abravalheri/validate-pyproject
+    rev: "v0.27"
+    hooks:
+      - id: validate-pyproject
+        additional_dependencies: ["validate-pyproject-schema-store[all]"]
+
+  - repo: https://github.com/python-jsonschema/check-jsonschema
+    rev: "0.39.0"
+    hooks:
+      - id: check-dependabot
+      - id: check-github-workflows
+      - id: check-readthedocs

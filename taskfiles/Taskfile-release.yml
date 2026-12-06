@@ -1,0 +1,206 @@
+# SPDX-FileCopyrightText: 2024 Roy Wright
+# SPDX-FileCopyrightText: 2026 Roy Wright
+#
+# SPDX-License-Identifier: MIT
+
+version: "3"
+
+tasks:
+  # `task release` is equivalent to `task release:prepare`
+  # intentionally not using a desc:, instead the prepare: task has the description and indicates it is the default task
+  default:
+    platforms: [linux, darwin]
+    cmds:
+      - task: prepare
+    silent: true
+
+  # === Release Management ===
+
+  prepare:
+    desc:
+      Prepare and build a release, run after version:bump (default release task)
+    summary: Validates readiness, runs tests, updates CHANGELOG, builds packages
+    platforms: [linux, darwin]
+    vars:
+      NEW_VERSION:
+        sh: task version:pyproject
+    cmds:
+      - |
+        # version:bump changes the project version, but not uv.lock, which records it too.
+        # Any later uv command re-locks, which would fail the clean-tree check below, so
+        # bring the lock up to date and commit it first.
+        uv lock --quiet
+        if [ -n "$(git status --porcelain uv.lock)" ]; then
+          git add uv.lock
+          git commit -m "chore: update uv.lock for v{{.NEW_VERSION}}" --no-verify
+          echo "✅ Committed updated uv.lock"
+        fi
+      - echo "🪝 Running pre-commit hooks before readiness checks..."
+      - task: :execute-pre-commit
+      - echo "🔍 Verifying release readiness..."
+      - |
+        # Check for uncommitted changes
+        if [ -n "$(git status --porcelain)" ]; then
+          echo "❌ Error: There are uncommitted changes. Please commit or stash them first."
+          git status --short
+          exit 1
+        fi
+        echo "✅ Working directory is clean"
+      - |
+        # Check if version has changed from last release
+        CURRENT_VERSION=$(task version:pyproject)
+        LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "v0.0.0")
+        LAST_VERSION=${LAST_TAG#v}
+
+        if [ "$CURRENT_VERSION" = "$LAST_VERSION" ]; then
+          echo "❌ Error: Version $CURRENT_VERSION matches last release $LAST_TAG"
+          echo "💡 Run 'task version:bump' first to bump the version"
+          exit 1
+        fi
+        echo "✅ Version changed: $LAST_VERSION → $CURRENT_VERSION"
+      - |
+        # Check CHANGELOG has unreleased content
+        if ! grep -q "## \[Unreleased\]" CHANGELOG.md; then
+          echo "❌ Error: No [Unreleased] section found in CHANGELOG.md"
+          exit 1
+        fi
+
+        if ! awk '/^## \[Unreleased\]/{f=1; next} /^## /{f=0} f && /^- /{found=1} END{exit !found}' CHANGELOG.md; then
+          echo "❌ Error: [Unreleased] section is empty"
+          echo "💡 Commit your changes first to auto-update CHANGELOG"
+          exit 1
+        fi
+
+        # Refuse to release a version that already has a CHANGELOG section
+        if grep -q "^## \[{{.NEW_VERSION}}\]" CHANGELOG.md; then
+          echo "❌ Error: CHANGELOG.md already has a [{{.NEW_VERSION}}] section"
+          echo "💡 Was release:prepare already run? Remove the duplicate section first."
+          exit 1
+        fi
+
+        # Show what will be released
+        echo "📋 Changes to be released:"
+        echo "----------------------------------------"
+        awk '/## \[Unreleased\]/,/^## \[[0-9]/ {if (/^## \[[0-9]/) exit; print}' CHANGELOG.md | head -30
+        echo "----------------------------------------"
+      - echo "🧪 Running full test suite..."
+      - task: :make
+      - echo "✅ All tests passed!"
+      - echo "📝 Preparing CHANGELOG for release..."
+      # Move the [Unreleased] entries to a new version section, dropping empty
+      # headings, and start a new [Unreleased] section for future development
+      - python taskfiles/helpers/task-release-helper.py prepare-changelog
+        "{{.NEW_VERSION}}" "$(date +%Y-%m-%d)"
+      - echo "✅ CHANGELOG.md prepared for v{{.NEW_VERSION}}"
+      - echo "📝 Committing release preparation..."
+      - |
+        git add pyproject.toml CHANGELOG.md
+        git commit -m "chore: prepare release v{{.NEW_VERSION}}" --no-verify
+        echo "✅ Committed release preparation for v{{.NEW_VERSION}}"
+      - echo "🏗️  Building release package..."
+      - task: :build
+      - |
+        # Commit uv.lock if it was changed by the build
+        if [ -n "$(git status --porcelain uv.lock)" ]; then
+          git add uv.lock
+          git commit -m "chore: update uv.lock for v{{.NEW_VERSION}}" --no-verify
+          echo "✅ Committed updated uv.lock"
+        fi
+      - echo "✅ Release v{{.NEW_VERSION}} ready!"
+      - |
+        # Final verification: warn if any uncommitted changes remain
+        if [ -n "$(git status --porcelain)" ]; then
+          echo "⚠️  Warning: uncommitted changes remain - the project is not ready for 'task release:tag':"
+          git status --short
+          echo "💡 Commit or stash them first"
+        else
+          echo "📌 Next steps:"
+          echo "   • Tag release: task release:tag"
+          echo "   • Or continue development (changes will go to next release)"
+        fi
+    silent: true
+
+  tag:
+    desc: Create and push a git tag for the current version
+    summary: |
+      Creates a git tag and pushes it to origin.
+      This triggers GitHub Actions to:
+      - Build the package
+      - Run tests
+      - Create a GitHub release with assets
+      - Publish to PyPI automatically
+    platforms: [linux, darwin]
+    vars:
+      # Ask origin for its default branch: refs/remotes/origin/HEAD is only set in clones
+      # made by git clone (or after git remote set-head), so it is not reliable.
+      DEFAULT_BRANCH:
+        sh: |
+          git ls-remote --symref origin HEAD | sed -n 's@^ref: refs/heads/\(.*\)[[:space:]]HEAD$@\1@p'
+      CURRENT_BRANCH:
+        sh: git branch --show-current
+      VERSION:
+        sh: task version:pyproject
+    cmds:
+      - |
+        if [ -z "{{.DEFAULT_BRANCH}}" ]; then
+          echo "❌ Error: could not get the default branch of origin"
+          exit 1
+        fi
+        # the tag is put on HEAD, so HEAD must be the default branch that is pushed
+        if [ "{{.CURRENT_BRANCH}}" != "{{.DEFAULT_BRANCH}}" ]; then
+          echo "❌ Error: on branch '{{.CURRENT_BRANCH}}', but releases are tagged on '{{.DEFAULT_BRANCH}}'"
+          exit 1
+        fi
+      - echo "Pushing changes to {{.DEFAULT_BRANCH}}..."
+      - git push origin {{.DEFAULT_BRANCH}}
+      - echo "Creating tag v{{.VERSION}}..."
+      - git tag "v{{.VERSION}}"
+      - git push origin "v{{.VERSION}}"
+      - echo "✅ Tag v{{.VERSION}} created and pushed to origin!"
+      - echo ""
+      - echo "🤖 GitHub Actions will now:"
+      - echo "   1. Build the package"
+      - echo "   2. Run tests"
+      - echo "   3. Create GitHub release with assets"
+      - echo "   4. Publish to PyPI"
+      - echo ""
+      - echo "Monitor progress at https://github.com/royw/Versio/actions"
+    silent: true
+
+  pypi-test:
+    desc: Test PyPI upload
+    summary: Uploads the package to PyPI for testing
+    platforms: [linux, darwin]
+    cmds:
+      - echo "Uploading package to PyPI for testing..."
+      - uv run twine upload --repository testpypi dist/*
+      - echo "✅ Package uploaded to PyPI for testing!"
+    silent: true
+
+  pypi-test:verify:
+    desc:
+      Install the test.pypi.org build into a fresh venv and check its version
+    summary:
+      Creates test-install/.venv, installs from test PyPI, and prints the
+      installed package's version
+    platforms: [linux, darwin]
+    cmds:
+      - rm -rf test-install
+      - mkdir test-install
+      - python3 -m venv test-install/.venv
+      - test-install/.venv/bin/pip3 install -i https://test.pypi.org/simple/
+        {{.APP_NAME}} --extra-index-url https://pypi.org/simple/
+      - test-install/.venv/bin/python -c "import {{.MODULE}};
+        print({{.MODULE}}.__version__)"
+      - echo "ok to delete test-install/"
+    silent: true
+
+  pypi:
+    desc: PyPI upload
+    summary: Uploads the package to PyPI
+    platforms: [linux, darwin]
+    cmds:
+      - echo "Uploading the package to PyPI..."
+      - uv run twine upload dist/*
+      - echo "✅ Package uploaded to PyPI!"
+    silent: true

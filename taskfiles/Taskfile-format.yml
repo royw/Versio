@@ -1,0 +1,68 @@
+# SPDX-FileCopyrightText: 2024 Roy Wright
+# SPDX-FileCopyrightText: 2026 Roy Wright
+#
+# SPDX-License-Identifier: MIT
+
+version: "3"
+
+tasks:
+  # `task format` is equivalent to `task format:all`
+  # intentionally not using a desc:, instead the all: task has the description and indicates it is the default task
+  default:
+    cmds:
+      - task: all
+    silent: true
+
+  # === Code Formatting ===
+
+  all:
+    desc:
+      Format code with ruff (including import sorting), format markdown files
+      with mdformat, and format code blocks in docs (default format task)
+    summary: Formats source code, markdown files, and embedded code blocks
+    deps:
+      - task: src
+      - task: markdown
+      - task: docs-blocks
+
+  src:
+    desc: Format source code with ruff (including import sorting)
+    summary: Fixes imports and formats Python code in src/
+    cmds:
+      - uv run ruff check --fix --select I {{.CLI_ARGS | default .SRC}} # Fix import sorting
+      - uv run ruff format {{.CLI_ARGS | default .SRC}} # Format code
+
+  markdown:
+    desc: Format markdown files with mdformat
+    summary: Formats markdown files with consistent style
+    cmds:
+      - cmd:
+          python taskfiles/helpers/task-format-helper.py format-markdown
+          '{{.CLI_ARGS | default "*.md docs/*.md"}}'
+        silent: true
+
+  docs-blocks:
+    desc:
+      Format Python code blocks inside markdown and Python docstrings with
+      blacken-docs
+    summary: Runs blacken-docs on all tracked markdown and Python files
+    cmds:
+      # --line-length matches ruff, which also formats code blocks in markdown
+      - git ls-files -z -- "*.md" "*.py" | xargs -0 uv run blacken-docs
+        --line-length 119
+    silent: true
+
+  tests:
+    desc: Format tests with ruff (including import sorting)
+    summary: Fixes imports and formats Python code in tests/
+    deps:
+      - :lint:fix:tests
+    cmds:
+      - uv run ruff format {{.CLI_ARGS | default .TESTS}} # Format code
+
+  scripts:
+    desc: Format scripts with ruff (including import sorting)
+    cmds:
+      - uv run ruff check --fix --select I {{.CLI_ARGS | default .SCRIPTS}} # Fix import sorting
+      - uv run ruff format {{.CLI_ARGS | default .SCRIPTS}} # Format code
+    silent: true

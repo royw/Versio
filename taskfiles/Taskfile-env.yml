@@ -1,0 +1,73 @@
+# SPDX-FileCopyrightText: 2024 Roy Wright
+# SPDX-FileCopyrightText: 2026 Roy Wright
+#
+# SPDX-License-Identifier: MIT
+
+version: "3"
+
+tasks:
+  # `task env` is equivalent to `task env:check`
+  # intentionally not using a desc:, instead the check: task has the description and indicates it is the default task
+  default:
+    cmds:
+      - task: check
+    silent: true
+
+  # === Setup and Environment ===
+
+  check:
+    desc: Verify development environment setup (default env task)
+    summary: Checks versions of required tools (python, uv, task)
+    cmds:
+      - echo "Checking Prerequisite versions..."
+      - uv --version
+      - uv run python --version
+      - git --version
+      - task --version
+      - cmd:
+          python taskfiles/helpers/task-env-helper.py pip-installer-version
+          pipxu
+        silent: true
+      - uv tool run pymarkdownlnt version || true
+    silent: true
+
+  install:
+    desc: Install project dependencies (first-time setup) into .venv/
+    summary: First-time setup - checks environment and syncs dependencies
+    deps:
+      - check
+      - sync
+    silent: true
+
+  sync:
+    desc: Sync project dependencies with uv into .venv/
+    summary: Updates dependencies from pyproject.toml into .venv/
+    cmds:
+      - uv sync --all-extras
+    silent: true
+
+  resync:
+    desc:
+      Resync project dependencies by first deleting .venv/ and then syncing with
+      uv into .venv/
+    summary: Clean reinstall - removes .venv/ and syncs fresh
+    cmds:
+      - cmd: python taskfiles/helpers/task-env-helper.py rm-rf .venv/
+        silent: true
+      - task: sync
+    silent: true
+
+  clean:
+    desc: Clean up generated files
+    summary: Removes __pycache__, .pyc, .pytest_cache, .ruff_cache, dist/
+    cmds:
+      - cmd: python taskfiles/helpers/task-env-helper.py clean .
+        silent: true
+    silent: true
+
+  clean:bytecodes:
+    desc: Clean up bytecodes
+    summary: Removes __pycache__, .pyc
+    cmds:
+      - cmd: python taskfiles/helpers/task-env-helper.py clean-bytecodes .
+        silent: true

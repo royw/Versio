@@ -1,17 +1,29 @@
+# SPDX-FileCopyrightText: 2024 Roy Wright <roy@wright.org>
+# SPDX-FileCopyrightText: 2026 Roy Wright
+#
+# SPDX-License-Identifier: MIT
+
+.python-version
+.vscode/
 dist/
-docs/_build
-docs/_src
-docs/api
-docs/_templates
-docs/docs.log
-docs/CHANGES.rst
-docs/design.rst
-docs/install.rst
-docs/todo.rst
-docs/usage.rst
-Versio.egg-info/
+metrics/
+site/
 .tox/
-build/
-Versio_animated.gif
-quality/
-tests/versionstr_test.py
+.nox/
+.reuse/
+.coverage
+coverage.xml
+**/__pycache__/*.pyc
+reuse.spdx
+**/*_cache/
+**/.cache/
+tests/*.lastrun
+taskfiles/front-end*.yaml
+**/requirements*.txt*
+src/*.egg-info
+REUSE.toml
+docs/generated/
+coverage.json
+.venv/
+.idea/
+htmlcov/
