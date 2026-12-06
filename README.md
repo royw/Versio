@@ -13,6 +13,9 @@ SPDX-License-Identifier: MIT
 [![PyPI - Version](https://img.shields.io/pypi/v/Versio.svg)](https://pypi.org/project/Versio)
 [![PyPI - Python Version](https://img.shields.io/pypi/pyversions/Versio.svg)](https://pypi.org/project/Versio)
 
+End Of Life. As of 2024, you probably should be using
+[PyPA's packaging](https://github.com/pypa/packaging)
+
 _Latin, noun: a turning, change, version._
 
 ______________________________________________________________________
